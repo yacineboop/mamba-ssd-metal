@@ -27,8 +27,6 @@ def make_ssm_kernel():
         auto i_state = state_in + n * Dh * Ds;
         auto o_state = state_out + n * Dh * Ds;
 
-        // C and B have shape [batch, group, state_dim]
-        // C and B need to be offset by group size
         auto C_ = C + g_idx * Ds;
         auto B_ = B + g_idx * Ds;
 
@@ -128,25 +126,6 @@ def ssm_attn(
     lengths: Optional[mx.array] = None,
     step: int = 256,
 ) -> Tuple[mx.array, mx.array]:
-    """SSD-SSM forward pass.
-
-    Args:
-        x: Input of shape (batch_size, seq_len, num_heads, head_dim).
-        dt: Time deltas of shape (seq_len, num_heads,).
-        A_log: State transition of shape (num_heads,).
-        B: Input mixing of shape (batch_size, seq_len, num_groups, n).
-        C: Output mixing of shape (batch_size, seq_len, num_groups, n).
-        D: Residual connection.
-        dt_bias: Bias for time deltas of shape (num_heads,).
-        time_step_limit: Minimum and maximum value for time deltas.
-        mask: Optional multiplicative mask.
-        lengths: Optional lenghts of sequences, assumed to be the full length if unspecified.
-        step: Step size for processing x.
-
-    Code modified from
-    https://github.com/cartesia-ai/edge/blob/main/cartesia-mlx/cartesia_mlx/layers/ssd/ops.py
-
-    """
     b, l, h, dh = x.shape
     _, _, g, d = B.shape
 

@@ -43,7 +43,7 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
         conv_init=None,
         expand=2,
         headdim=64,
-        d_ssm=None,  # If not None, we only apply SSM on this many dimensions, the rest uses gated MLP
+        d_ssm=None,
         ngroups=1,
         A_init_range=(1, 16),
         D_has_hdim=False,
@@ -55,10 +55,9 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
         dt_limit=(0.0, float("inf")),
         bias=False,
         conv_bias=True,
-        # Fused kernel and sharding options
         chunk_size=256,
         use_mem_eff_path=True,
-        layer_idx=None,  # Absorb kwarg for general module
+        layer_idx=None,
         process_group=None,
         sequence_parallel=True,
         device=None,
@@ -92,7 +91,6 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
         self.use_mem_eff_path = use_mem_eff_path
         self.layer_idx = layer_idx
 
-        # Order: [z, x, B, C, dt]
         d_in_proj = 2 * self.d_inner + 2 * self.ngroups * self.d_state + self.nheads
         if self.process_group is None:
             self.in_proj = nn.Linear(self.d_model, d_in_proj, bias=bias, **factory_kwargs)
@@ -116,17 +114,13 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
 
         self.act = nn.SiLU()
 
-        # Initialize log dt bias
         dt = torch.exp(
             torch.rand(self.nheads, **factory_kwargs) * (math.log(dt_max) - math.log(dt_min))
             + math.log(dt_min)
         )
         dt = torch.clamp(dt, min=dt_init_floor)
-        # Inverse of softplus: https://github.com/pytorch/pytorch/issues/72759
         inv_dt = dt + torch.log(-torch.expm1(-dt))
         self.dt_bias = nn.Parameter(inv_dt)
-        # Just to be explicit. Without this we already don't put wd on dt_bias because of the check
-        # name.endswith("bias") in param_grouping.py
         self.dt_bias._no_weight_decay = True
 
         assert A_init_range[0] > 0 and A_init_range[1] >= A_init_range[0]
@@ -135,7 +129,6 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
         self.A_log = nn.Parameter(A_log)
         self.A_log._no_weight_decay = True
 
-        # D "skip" parameter
         self.D = nn.Parameter(torch.ones(self.d_ssm if self.D_has_hdim else self.nheads, device=device))
         self.D._no_weight_decay = True
 
@@ -152,13 +145,6 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
                                               **factory_kwargs)
 
     def forward(self, u, seqlen=None, seq_idx=None, cu_seqlens=None, inference_params=None):
-        """
-        u: (batch, seqlen, hidden_dim) if seqlen=None.
-            If seqlen is not None, u is (batch * seqlen, hidden_dim). This is so that when we
-            split u during sequence parallel, we split the batch * seqlen dimension
-            (in case batch is small).
-        Returns: same shape as u
-        """
         seqlen_og = seqlen
         if seqlen is None:
             batch, seqlen, dim = u.shape
@@ -171,15 +157,13 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             inference_batch = cu_seqlens.shape[0] - 1 if cu_seqlens is not None else batch
             conv_state, ssm_state = self._get_states_from_cache(inference_params, inference_batch)
             if inference_params.seqlen_offset > 0:
-                # The states are updated inplace
                 out, _, _ = self.step(u, conv_state, ssm_state)
                 return out
 
-        zxbcdt = self.in_proj(u)  # (B, L, d_in_proj) or (B * L, d_in_proj)
+        zxbcdt = self.in_proj(u)
         if seqlen_og is not None:
             zxbcdt = rearrange(zxbcdt, "(b l) d -> b l d", l=seqlen)
-        # If the model is loaded in fp16, without the .float() here, A might be -inf
-        A = -torch.exp(self.A_log.float())  # (nheads) or (d_inner, d_state)
+        A = -torch.exp(self.A_log.float())
         dt_limit_kwargs = {} if self.dt_limit == (0.0, float("inf")) else dict(dt_limit=self.dt_limit)
         if self.use_mem_eff_path and inference_params is None:
             out = mamba_split_conv1d_scan_combined(
@@ -215,10 +199,8 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             )
             if conv_state is not None:
                 if cu_seqlens is None:
-                    # If we just take xBC[:, :, -self.d_conv :], it will error if seqlen < self.d_conv
-                    # Instead F.pad will pad with zeros if seqlen < self.d_conv, and truncate otherwise.
                     xBC_t = rearrange(xBC, "b l d -> b d l")
-                    conv_state.copy_(F.pad(xBC_t, (self.d_conv - xBC_t.shape[-1], 0)))  # Update state (B D W)
+                    conv_state.copy_(F.pad(xBC_t, (self.d_conv - xBC_t.shape[-1], 0)))
                 else:
                     assert causal_conv1d_varlen_states is not None, "varlen inference requires causal_conv1d package"
                     assert batch == 1, "varlen inference only supports batch dimension 1"
@@ -231,7 +213,7 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
                 assert seq_idx is None, "varlen conv1d requires the causal_conv1d package"
                 xBC = self.act(
                     self.conv1d(xBC.transpose(1, 2)).transpose(1, 2)[:, :-(self.d_conv - 1)]
-                )  # (B, L, self.d_ssm + 2 * ngroups * d_state)
+                )
             else:
                 xBC = causal_conv1d_fn(
                     xBC.transpose(1, 2),
@@ -278,7 +260,7 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
     def step(self, hidden_states, conv_state, ssm_state):
         dtype = hidden_states.dtype
         assert hidden_states.shape[1] == 1, "Only support decoding with 1 token at a time for now"
-        zxbcdt = self.in_proj(hidden_states.squeeze(1))  # (B 2D)
+        zxbcdt = self.in_proj(hidden_states.squeeze(1))
         d_mlp = (zxbcdt.shape[-1] - 2 * self.d_ssm - 2 * self.ngroups * self.d_state - self.nheads) // 2
         z0, x0, z, xBC, dt = torch.split(
             zxbcdt,
@@ -286,11 +268,10 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             dim=-1
         )
 
-        # Conv step
         if causal_conv1d_update is None:
-            conv_state.copy_(torch.roll(conv_state, shifts=-1, dims=-1))  # Update state (B D W)
+            conv_state.copy_(torch.roll(conv_state, shifts=-1, dims=-1))
             conv_state[:, :, -1] = xBC
-            xBC = torch.sum(conv_state * rearrange(self.conv1d.weight, "d 1 w -> d w"), dim=-1)  # (B D)
+            xBC = torch.sum(conv_state * rearrange(self.conv1d.weight, "d 1 w -> d w"), dim=-1)
             if self.conv1d.bias is not None:
                 xBC = xBC + self.conv1d.bias
             xBC = self.act(xBC).to(dtype=dtype)
@@ -304,14 +285,12 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             )
 
         x, B, C = torch.split(xBC, [self.d_ssm, self.ngroups * self.d_state, self.ngroups * self.d_state], dim=-1)
-        A = -torch.exp(self.A_log.float())  # (nheads,)
+        A = -torch.exp(self.A_log.float())
 
-        # SSM step
         if selective_state_update is None:
             assert self.ngroups == 1, "Only support ngroups=1 for this inference code path"
-            # Discretize A and B
-            dt = F.softplus(dt + self.dt_bias.to(dtype=dt.dtype))  # (batch, nheads)
-            dA = torch.exp(dt * A)  # (batch, nheads)
+            dt = F.softplus(dt + self.dt_bias.to(dtype=dt.dtype))
+            dA = torch.exp(dt * A)
             x = rearrange(x, "b (h p) -> b h p", p=self.headdim)
             dBx = torch.einsum("bh,bn,bhp->bhpn", dt, B, x)
             ssm_state.copy_(ssm_state * rearrange(dA, "b h -> b h 1 1") + dBx)
@@ -319,7 +298,7 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             y = y + rearrange(self.D.to(dtype), "h -> h 1") * x
             y = rearrange(y, "b h p -> b (h p)")
             if not self.rmsnorm:
-                y = y * self.act(z)  # (B D)
+                y = y * self.act(z)
         else:
             A = repeat(A, "h -> h p n", p=self.headdim, n=self.d_state).to(dtype=torch.float32)
             dt = repeat(dt, "b h -> b h p", p=self.headdim)
@@ -376,7 +355,6 @@ class Mamba2(nn.Module, PyTorchModelHubMixin):
             inference_params.key_value_memory_dict[self.layer_idx] = (conv_state, ssm_state)
         else:
             conv_state, ssm_state = inference_params.key_value_memory_dict[self.layer_idx]
-            # TODO: What if batch size changes between generation, and we reuse the same states?
             if initialize_states:
                 conv_state.zero_()
                 ssm_state.zero_()

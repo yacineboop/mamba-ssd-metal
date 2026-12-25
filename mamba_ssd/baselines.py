@@ -28,7 +28,7 @@ def _mlx_lm():
         raise FileNotFoundError(
             "third_party/mlx_lm/ssm.py not found; run MLX-LM baseline comparisons from a repository checkout"
         )
-    expected = "485811a1dbc475553eaa4dd9c8d8ceb9a86da8de3b7cc383211ef2075f762ff4"
+    expected = "7468280c7b22e971db2558f4c89d6a736d485a007f22c6e156f0a1f12dd7859b"
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         raise ValueError("pinned MLX-LM baseline source checksum mismatch")
     spec = importlib.util.spec_from_file_location("pinned_mlx_lm_ssm", path)

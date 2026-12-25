@@ -308,5 +308,5 @@ The verification suite validates:
 
 Licensed under the [Apache License 2.0](LICENSE).
 
-- Reference Mamba-1, Mamba-2 SSD, and `causal-conv1d` operator semantics follow [Tri Dao and Albert Gu (`state-spaces/mamba`, `Dao-AILab/causal-conv1d`)](https://github.com/state-spaces/mamba).
-- MLX baseline reference in [`third_party/mlx_lm/`](third_party/mlx_lm/) is derived from [`ml-explore/mlx-lm`](https://github.com/ml-explore/mlx-lm) (MIT License).
+- Reference Mamba-1, Mamba-2 SSD, and `causal-conv1d` operator semantics (including adapted constructor references in [`third_party/mamba_reference/`](third_party/mamba_reference/), Apache License 2.0) follow [Tri Dao and Albert Gu (`state-spaces/mamba`, `Dao-AILab/causal-conv1d`)](https://github.com/state-spaces/mamba).
+- MLX baseline reference in [`third_party/mlx_lm/`](third_party/mlx_lm/) is derived from [`ml-explore/mlx-lm`](https://github.com/ml-explore/mlx-lm) (MIT License, adapted from [`cartesia-ai/edge`](https://github.com/cartesia-ai/edge)).
