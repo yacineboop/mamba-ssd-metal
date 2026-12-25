@@ -1,0 +1,25 @@
+{
+  "commit": "e9594ce1c732d97440f0332fdc43170a2294dbfa",
+  "files": {
+    "mamba2.py": {
+      "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/modules/mamba2.py",
+      "sha256": "605e4439ff0baec8d8acaf4a191d9f0570eea9900065a065909124c472b08707"
+    },
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/LICENSE",
+      "sha256": "760939b000194d04548ede6a857bbe735d1695d8422ec85955c8e2bd7f4b95c5"
+    },
+    "config_mamba.py": {
+      "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/models/config_mamba.py",
+      "sha256": "2a72c1686f775b56547e39ca4406ba10148d12fd7a791c57ce2ba85126010fcd"
+    },
+    "block.py": {
+      "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/modules/block.py",
+      "sha256": "b62e755195c277a027c5d9cc8d576a8ae4a1d1317143b91370b2f8ce683b4cc1"
+    },
+    "mixer_seq_simple.py": {
+      "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/models/mixer_seq_simple.py",
+      "sha256": "e79b400dd2de7fcfe59001b6247bd817d1994d780c52b0857c18446827bfe700"
+    }
+  }
+}
