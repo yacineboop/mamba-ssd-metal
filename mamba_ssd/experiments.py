@@ -230,7 +230,7 @@ def decode_stress(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("manifest")
     p.add_argument("--output", required=True)

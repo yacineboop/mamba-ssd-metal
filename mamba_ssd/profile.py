@@ -14,7 +14,7 @@ from .workloads import model_config
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser()
     p.add_argument("--model", required=True, choices=["130m", "370m", "780m", "1.3b", "2.7b"])
     p.add_argument("--batch", required=True, type=int)
     p.add_argument("--length", required=True, type=int)
@@ -106,7 +106,7 @@ def main():
             "source_sha256": {
                 str(f): hashlib.sha256(f.read_bytes()).hexdigest()
                 for f in Path(__file__).parent.rglob("*")
-                if f.suffix in {".py", ".metal"} and not f.name.startswith("._")
+                if f.is_file() and f.suffix in {".py", ".metal"} and not f.name.startswith("._")
             },
             "input_sha256": {
                 k: hashlib.sha256(v.numpy().tobytes()).hexdigest() for k, v in inp.items()

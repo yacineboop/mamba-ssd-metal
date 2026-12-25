@@ -4,7 +4,8 @@
     "mamba2.py": {
       "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/modules/mamba2.py",
       "upstream_sha256": "605e4439ff0baec8d8acaf4a191d9f0570eea9900065a065909124c472b08707",
-      "sha256": "eca873fe126246ea2a203c23ec213553f36ae1d53a957293f66005d7db7b04c4"
+      "sha256": "eca873fe126246ea2a203c23ec213553f36ae1d53a957293f66005d7db7b04c4",
+      "modifications": "Stripped non-legal comments and docstrings; executable AST unchanged."
     },
     "LICENSE": {
       "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/LICENSE",
@@ -17,12 +18,14 @@
     "block.py": {
       "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/modules/block.py",
       "upstream_sha256": "b62e755195c277a027c5d9cc8d576a8ae4a1d1317143b91370b2f8ce683b4cc1",
-      "sha256": "df6b9704e81ba069b03c24cb527550062d34247558321e51c1cd0cdb0ada9698"
+      "sha256": "df6b9704e81ba069b03c24cb527550062d34247558321e51c1cd0cdb0ada9698",
+      "modifications": "Stripped non-legal comments and docstrings; executable AST unchanged."
     },
     "mixer_seq_simple.py": {
       "url": "https://raw.githubusercontent.com/state-spaces/mamba/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/models/mixer_seq_simple.py",
       "upstream_sha256": "e79b400dd2de7fcfe59001b6247bd817d1994d780c52b0857c18446827bfe700",
-      "sha256": "6a21e32c4fed1c1dbd763de0f2ac81415c6cbf944d3c207bf1017426282a0223"
+      "sha256": "6a21e32c4fed1c1dbd763de0f2ac81415c6cbf944d3c207bf1017426282a0223",
+      "modifications": "Stripped non-legal comments and docstrings; executable AST unchanged."
     }
   }
 }

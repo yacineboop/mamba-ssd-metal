@@ -207,7 +207,7 @@ def validate_cuda(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument("directory")
     parser.add_argument("--output", required=True)
     budget_args = parser.add_mutually_exclusive_group(required=True)

@@ -141,7 +141,7 @@ def validate(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument("directory")
     parser.add_argument("--output", required=True)
     parser.add_argument("--algorithm", choices=["both", "recurrent", "matrix"], default="both")

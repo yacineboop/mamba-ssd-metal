@@ -309,7 +309,7 @@ def export_references(input_directory, output_directory, *, time_block=16):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument("input_directory")
     parser.add_argument("--output-directory", required=True)
     parser.add_argument("--time-block", type=int, default=16)

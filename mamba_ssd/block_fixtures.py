@@ -146,7 +146,7 @@ def create(directory, seed):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser()
     p.add_argument("--directory", required=True)
     p.add_argument("--seed", type=int, default=900)
     args = p.parse_args()

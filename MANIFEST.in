@@ -1,0 +1,3 @@
+include tests/conftest.py
+graft third_party
+global-exclude ._* .DS_Store *.py[cod]

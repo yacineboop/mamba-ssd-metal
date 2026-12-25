@@ -458,7 +458,7 @@ POLICY = {
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser()
     p.add_argument("directory")
     p.add_argument("--output", required=True)
     p.add_argument("--head-tile", type=int, default=4)

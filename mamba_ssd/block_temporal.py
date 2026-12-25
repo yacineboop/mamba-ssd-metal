@@ -243,7 +243,7 @@ def score_temporal_row(actual, ideal, declaration, tensors):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument("directory")
     parser.add_argument("--inputs", required=True)
     parser.add_argument("--references", required=True)

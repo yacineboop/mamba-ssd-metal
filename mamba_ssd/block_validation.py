@@ -682,7 +682,7 @@ def evaluate(
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser()
     p.add_argument("mode", choices=("snapshot", "calibrate", "evaluate"))
     p.add_argument("directory")
     p.add_argument("--inputs", required=True)
