@@ -66,6 +66,7 @@ uv sync --extra dev
 
 ```python
 import torch
+
 from mamba_ssd import (
     causal_conv1d_fn,
     causal_conv1d_update,
@@ -130,13 +131,16 @@ conv_b = torch.randn(D_dim, device=device, dtype=torch.float16, requires_grad=Tr
 conv_out = causal_conv1d_fn(u, conv_w, bias=conv_b, activation="silu")
 
 conv_cache = torch.zeros(B, D_dim, 4, device=device, dtype=torch.float16)
-conv_step = causal_conv1d_update(u[:, :, -1].detach(), conv_cache, conv_w.detach(), bias=conv_b.detach(), activation="silu")
+conv_step = causal_conv1d_update(
+    u[:, :, -1].detach(), conv_cache, conv_w.detach(), bias=conv_b.detach(), activation="silu"
+)
 ```
 
 ### 2. Apple MLX — Native Differentiable & `mx.compile`-Compatible Kernels
 
 ```python
 import mlx.core as mx
+
 from mamba_ssd import (
     mlx_causal_conv1d,
     mlx_causal_conv1d_update,
@@ -158,7 +162,8 @@ def loss_fn(x_in, dt_in, A_in, B_in, C_in):
     )
     return mx.sum(y.astype(mx.float32))
 
-loss, grads = mx.value_and_grad(loss_fn, argnums=(0, 1, 2, 3, 4))(x, dt, A, B_mat, C_mat)
+compiled_grad = mx.compile(mx.value_and_grad(loss_fn, argnums=(0, 1, 2, 3, 4)))
+loss, grads = compiled_grad(x, dt, A, B_mat, C_mat)
 mx.eval(loss, *grads)
 
 y, state = mlx_chunk_scan_combined(
@@ -167,7 +172,37 @@ y, state = mlx_chunk_scan_combined(
 y_next, next_state = mlx_selective_state_update(
     state, x[:, -1], dt[:, -1], A, B_mat[:, -1], C_mat[:, -1], dt_softplus=True
 )
-mx.eval(y_next, next_state)
+
+D_dim = 256
+u = mx.random.normal((B, D_dim, T)).astype(mx.float16)
+delta = mx.random.normal((B, D_dim, T)).astype(mx.float16)
+A_m1 = -mx.exp(mx.random.normal((D_dim, 16)))
+B_m1 = mx.random.normal((B, 16, T)).astype(mx.float16)
+C_m1 = mx.random.normal((B, 16, T)).astype(mx.float16)
+out_m1 = mlx_selective_scan(u, delta, A_m1, B_m1, C_m1, delta_softplus=True)
+
+conv_w = mx.random.normal((D_dim, 4)).astype(mx.float16)
+conv_b = mx.random.normal((D_dim,)).astype(mx.float16)
+conv_out = mlx_causal_conv1d(u, conv_w, bias=conv_b, activation="silu")
+conv_cache = mx.zeros((B, D_dim, 4), dtype=mx.float16)
+conv_step, next_conv_cache = mlx_causal_conv1d_update(
+    u[:, :, -1], conv_cache, conv_w, bias=conv_b, activation="silu"
+)
+mx.eval(y_next, next_state, out_m1, conv_out, conv_step, next_conv_cache)
+```
+
+### 3. PyTorch (`mps`) — Mamba-2 Mixer & Language Model (`130M`–`2.7B`)
+
+`mamba_ssd.model` provides state-dict-compatible `Mamba2Mixer` and `Mamba2LMHeadModel` layers matching upstream `mamba-ssm` parameter names (`130m`, `370m`, `780m`, `1.3b`, `2.7b`) for prefill, training, and cached autoregressive generation on Apple Silicon:
+
+```python
+import torch
+
+from mamba_ssd.model import Mamba2LMHeadModel
+
+model = Mamba2LMHeadModel.from_model_size("130m", device="mps", dtype=torch.bfloat16)
+input_ids = torch.randint(0, 50277, (1, 128), device="mps")
+out = model(input_ids)
 ```
 
 ---
@@ -222,6 +257,7 @@ All GPU shaders reside in [`mamba_ssd/kernels/`](mamba_ssd/kernels/) and are sha
 3. **Mamba-1 Associative Scan**: `selective_scan_fwd.metal`, `selective_scan_bwd.metal`, `selective_scan_reduce.metal`.
 4. **Fused Causal Depthwise Conv1d**: `causal_conv1d_fwd.metal`, `causal_conv1d_bwd.metal`, `causal_conv1d_update.metal`.
 5. **Single-Step Decode**: `selective_state_update.metal`, `step.metal`.
+6. **Gated RMSNorm & Deterministic Embedding Backward**: `gated_norm.metal`, `embedding_backward.metal`.
 
 ---
 

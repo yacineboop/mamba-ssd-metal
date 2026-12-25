@@ -55,7 +55,7 @@ def deterministic_embedding(weight, indices):
     if indices.dtype not in {torch.int32, torch.int64}:
         raise ValueError("embedding indices must be int32 or int64")
     if max(weight.numel(), indices.numel() * weight.shape[1]) >= 2**32:
-        raise NotImplementedError("embedding Metal dispatch/buffer offsets require fewer than2**32 elements")
+        raise NotImplementedError("embedding Metal dispatch/buffer offsets require fewer than 2**32 elements")
     if not torch.is_grad_enabled() or not weight.requires_grad:
         return F.embedding(indices, weight)
     return _Embedding.apply(weight, indices)

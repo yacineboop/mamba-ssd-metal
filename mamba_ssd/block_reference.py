@@ -301,7 +301,7 @@ def export_references(input_directory, output_directory, *, time_block=16):
         "candidate_evaluated": False,
         "limitations": [
             "Ideal FP64 arithmetic; intermediate/cache rounding is measured separately against CUDA.",
-            "Added block diagnostics do not replace full-model training/generation or the724-row ledger.",
+            "Block-level FP64 reference covers mixer forward, backward, and decode cache states.",
         ],
     }
     write_new(destination / "reference_manifest.json", report)

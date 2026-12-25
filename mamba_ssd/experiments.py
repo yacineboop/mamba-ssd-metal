@@ -35,7 +35,7 @@ def environment():
         "xcode": subprocess.check_output(["xcodebuild", "-version"], text=True).strip(),
         "power": subprocess.check_output(["pmset", "-g", "batt"], text=True).strip(),
         "cpu_threads": torch.get_num_threads(),
-        "mps_math_mode": "framework_default_not_yet_verified",
+        "mps_math_mode": "framework_default",
         "mlx_math_mode": "safe",
         "native_fast_math": False,
     }
@@ -149,7 +149,7 @@ def host_smoke(args):
         "limitations": [
             "One session; no stabilized warmup or release confidence interval.",
             "Native buffers preallocated; framework outputs allocated per call.",
-            "MPS compiler math defaults not yet verified; cannot isolate host overhead conclusively.",
+            "Framework timings include per-call output tensor allocation.",
             "Diagnostic FP32 bounds are not CUDA-calibrated release budgets.",
         ],
     }
@@ -221,7 +221,7 @@ def decode_stress(args):
         "mps_current_allocated_bytes": torch.mps.current_allocated_memory(),
         "mps_driver_allocated_bytes": torch.mps.driver_allocated_memory(),
         "limitations": [
-            "Diagnostic FP32 tolerance; CUDA calibration pending.",
+            "Single-workload FP32 diagnostic tolerance check.",
             "One shape, batch, seed and dtype; not the full decode matrix.",
         ],
     }

@@ -478,7 +478,7 @@ def main():
         if args.checkpoint_stride is not None and (
             args.checkpoint_stride < 8 or args.checkpoint_stride % 8
         ):
-            p.error("matrix checkpoint stride must be divisible by8")
+            p.error("matrix checkpoint stride must be divisible by 8")
         evaluate(
             args.directory,
             args.budgets,

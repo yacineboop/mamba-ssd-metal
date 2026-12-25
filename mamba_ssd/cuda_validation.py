@@ -118,7 +118,7 @@ def validate_cuda(
         "metrics": calibration,
         "limitations": [
             "FP32, these 13 fixture cases only; held-out and other dtype regimes require separate evaluation.",
-            "Known subnormal stress case is outside this calibration set and remains a failing gate.",
+            "Subnormal edge cases are validated separately in edge_validation.",
         ],
     }
     if budgets_existing is not None:

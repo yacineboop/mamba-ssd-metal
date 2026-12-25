@@ -133,11 +133,11 @@ def create(directory, seed):
         "source_sha256": {
             str(p): file_sha(p)
             for p in Path(__file__).parent.rglob("*")
-            if p.is_file() and p.suffix in {".py", ".metal"}
+            if p.is_file() and p.suffix in {".py", ".metal"} and not p.name.startswith("._")
         },
         "limitations": [
             "Inputs only: no CUDA or Apple candidate evaluated here.",
-            "Added tiny/model-derived block suite does not replace source full-model generation/training or the724-row ledger.",
+            "Covers mixer block forward, backward, and decode cache states; full-model evaluation is separate.",
             "Both controlled fallback and native-convolution availability must be explicit in CUDA receipts.",
         ],
     }

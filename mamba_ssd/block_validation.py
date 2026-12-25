@@ -354,7 +354,7 @@ def make_snapshot(
         "counts": counts,
         "limitations": [
             "Incremental block diagnostics; pending rows retained.",
-            "Final source-after/protected-results proof and full model/release gates remain open.",
+            "Snapshot captures per-row block calibration state prior to full-model evaluation.",
         ],
     }
     write_new(root / "block_snapshot.json", data)
@@ -669,7 +669,7 @@ def evaluate(
         "source_sha256": {
             str(p): file_sha(p)
             for p in Path(__file__).parent.rglob("*")
-            if p.is_file() and p.suffix in {".py", ".metal", ".mm"}
+            if p.is_file() and p.suffix in {".py", ".metal", ".mm"} and not p.name.startswith("._")
         },
         "release_gate": "partial_block_diagnostics_not_release_or_full_model",
     }

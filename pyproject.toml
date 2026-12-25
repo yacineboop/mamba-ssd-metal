@@ -1,17 +1,19 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mamba-ssd-metal"
 version = "0.1.0"
-description = "Native Metal kernels for Mamba-1 and Mamba-2 (SSD, selective scan, causal conv1d, state update) on Apple Silicon for PyTorch MPS and Apple MLX"
+description = "Native Metal GPU kernels for Mamba-1 and Mamba-2 (mamba-ssm, SSD, selective scan, causal-conv1d, state update) on Apple Silicon for PyTorch MPS and Apple MLX"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.14"
 keywords = [
     "mamba",
     "mamba2",
+    "mamba-ssm",
     "state-space-models",
     "ssm",
     "selective-scan",
@@ -31,7 +33,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: MacOS",
     "Programming Language :: C++",
     "Programming Language :: Python :: 3",
@@ -50,16 +51,15 @@ dev = ["pytest>=8", "ruff>=0.11"]
 
 [project.urls]
 Homepage = "https://github.com/yacineboop/mamba-ssd-metal"
+Documentation = "https://github.com/yacineboop/mamba-ssd-metal/blob/main/README.md"
 Repository = "https://github.com/yacineboop/mamba-ssd-metal"
 Issues = "https://github.com/yacineboop/mamba-ssd-metal/issues"
 
 [tool.setuptools.packages.find]
-include = ["mamba_ssd*", "third_party.mlx_lm"]
-namespaces = true
+include = ["mamba_ssd*"]
 
 [tool.setuptools.package-data]
 mamba_ssd = ["kernels/*.metal", "native/*.mm"]
-"third_party.mlx_lm" = ["LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

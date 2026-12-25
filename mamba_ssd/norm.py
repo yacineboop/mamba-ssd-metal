@@ -65,6 +65,6 @@ def paired_fp32_gated_norm(x, z, weight, group, eps):
     if not math.isfinite(eps) or eps <= 0:
         raise ValueError("gated norm epsilon must be finite and positive")
     if max(x.numel(), (x.numel() // group) * 32) >= 2**32:
-        raise NotImplementedError("gated norm Metal dispatch requires fewer than2**32 offsets")
+        raise NotImplementedError("gated norm Metal dispatch requires fewer than 2**32 offsets")
     return _GatedNorm.apply(x, z, weight, group, eps)
 

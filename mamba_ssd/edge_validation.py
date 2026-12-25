@@ -115,7 +115,7 @@ def validate(
         "input_manifest_sha256": hashlib.sha256(
             (directory / "manifest.json").read_bytes()
         ).hexdigest(),
-        "acceptance": "CPU FP32 policy, rtol 3e-5, atol0; preserves subnormal gradients",
+        "acceptance": "CPU FP32 policy, rtol 3e-5, atol 0; preserves subnormal gradients",
         "rows": rows,
         "limitations": [
             "FP32 control underflow at -104 remains visible against FP64.",

@@ -3,6 +3,7 @@ import hashlib
 import math
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -11,34 +12,66 @@ import torch
 from .metal import standalone_source, validate_raw_arrays
 
 
+def _cache_dir():
+    override = os.environ.get("MAMBA_SSD_CACHE_DIR")
+    if override:
+        path = Path(override).expanduser()
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+    repo_root = Path(__file__).resolve().parents[1]
+    if (repo_root / "pyproject.toml").is_file() and os.access(repo_root, os.W_OK):
+        path = repo_root / "build"
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            if os.access(path, os.W_OK):
+                return path
+        except OSError:
+            pass
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    user_cache = Path(xdg).expanduser() if xdg else (Path.home() / "Library" / "Caches")
+    for base in (user_cache, Path(tempfile.gettempdir())):
+        path = base / f"mamba_ssd_{os.getuid()}" if base == Path(tempfile.gettempdir()) else base / "mamba_ssd"
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            if os.access(path, os.W_OK):
+                return path
+        except OSError:
+            continue
+    raise RuntimeError("unable to locate a writable cache directory for native Metal runner")
+
+
 class NativeRunner:
     def __init__(self, arrays, config):
         validate_raw_arrays(arrays, config, np.dtype("float32"), np.dtype("int32"))
         source = Path(__file__).parent / "native" / "runner.mm"
         digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
-        cache = Path(__file__).resolve().parents[1] / "build"
-        cache.mkdir(exist_ok=True)
+        cache = _cache_dir()
         libpath = cache / f"native-{digest}.dylib"
         if not libpath.exists():
-            subprocess.run(
-                [
-                    "xcrun",
-                    "clang++",
-                    "-std=c++17",
-                    "-O2",
-                    "-fobjc-arc",
-                    "-dynamiclib",
-                    "-framework",
-                    "Foundation",
-                    "-framework",
-                    "Metal",
-                    str(source),
-                    "-o",
-                    str(libpath),
-                ],
-                check=True,
-                capture_output=True,
-            )
+            tmp_lib = cache / f".{libpath.name}.{os.getpid()}.tmp"
+            try:
+                subprocess.run(
+                    [
+                        "xcrun",
+                        "clang++",
+                        "-std=c++17",
+                        "-O2",
+                        "-fobjc-arc",
+                        "-dynamiclib",
+                        "-framework",
+                        "Foundation",
+                        "-framework",
+                        "Metal",
+                        str(source),
+                        "-o",
+                        str(tmp_lib),
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                os.replace(tmp_lib, libpath)
+            finally:
+                tmp_lib.unlink(missing_ok=True)
         self.lib = c.CDLL(str(libpath))
         self.lib.ssd_create.restype = c.c_void_p
         self.lib.ssd_create.argtypes = [
@@ -144,7 +177,7 @@ class NativeMatrixRunner:
             if value is not None and value.dtype != torch.float32:
                 raise NotImplementedError(f"native matrix {name} requires FP32")
         if os.environ.get("PYTORCH_MPS_FAST_MATH", "0") != "0":
-            raise ValueError("matched native matrix runner requires PYTORCH_MPS_FAST_MATH absent or0")
+            raise ValueError("matched native matrix runner requires PYTORCH_MPS_FAST_MATH absent or 0")
         dummy = torch.zeros(1, dtype=torch.float32)
         state = torch.zeros((bs, h, p, n), dtype=torch.float32) if initial_states is None else initial_states
         self.inputs = tuple(v.detach().contiguous() for v in (
@@ -167,7 +200,7 @@ class NativeMatrixRunner:
         self.stage_grids = dict(zip(self.stages, grids))
         self.stage_groups = dict(zip(self.stages, groups))
         if max(*(v.numel() for v in self.inputs), *(math.prod(s) for s in shapes.values())) >= 2**32 or max(v for row in grids for v in row) >= 2**32:
-            raise NotImplementedError("native matrix uint shader offsets/grids require fewer than2**32 elements")
+            raise NotImplementedError("native matrix uint shader offsets/grids require fewer than 2**32 elements")
         self.buffers = dict(zip(self.input_names, self.inputs))
         for name, shape in shapes.items():
             self.buffers[name] = torch.empty(shape, dtype=x.dtype if name == "Y" else torch.float32)
@@ -178,17 +211,19 @@ class NativeMatrixRunner:
         source = Path(__file__).parent / "native/matrix_runner.mm"
         sdk = subprocess.check_output(["xcrun", "--show-sdk-version"], text=True).strip()
         digest = hashlib.sha256(source.read_bytes() + sdk.encode()).hexdigest()[:20]
-        cache = Path(__file__).resolve().parents[1] / "build"
-        cache.mkdir(exist_ok=True)
+        cache = _cache_dir()
         self.library_path = cache / f"native-matrix-{digest}.dylib"
         if not self.library_path.exists():
+            tmp_lib = cache / f".{self.library_path.name}.{os.getpid()}.tmp"
             command = ["xcrun", "clang++", "-std=c++17", "-O2", "-fobjc-arc", "-dynamiclib",
-                "-framework", "Foundation", "-framework", "Metal", str(source), "-o", str(self.library_path)]
+                "-framework", "Foundation", "-framework", "Metal", str(source), "-o", str(tmp_lib)]
             result = subprocess.run(command, check=False, capture_output=True)
             with self.library_path.with_suffix(".build.log").open("wb") as f:
                 f.write(result.stdout + result.stderr)
             if result.returncode:
+                tmp_lib.unlink(missing_ok=True)
                 raise RuntimeError("native matrix host build failed: " + result.stderr.decode())
+            os.replace(tmp_lib, self.library_path)
         self.lib = c.CDLL(str(self.library_path))
         self.lib.ssd_matrix_create.restype = c.c_void_p
         self.lib.ssd_matrix_create.argtypes = [c.POINTER(c.c_char_p), c.POINTER(c.c_size_t), c.c_uint32,
