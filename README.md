@@ -1,7 +1,7 @@
 # Mamba-1 & Mamba-2 Metal Kernels for Apple Silicon (PyTorch MPS & MLX)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Platform: Apple Silicon](https://img.shields.io/badge/Platform-Apple_Silicon_(M1--M4)-black.svg)](#installation)
+[![Platform: Apple Silicon](https://img.shields.io/badge/Platform-Apple_Silicon_(M1--M4)-black.svg)](#apple-silicon-benchmarks)
 [![Backends: PyTorch MPS & Apple MLX](https://img.shields.io/badge/Backends-PyTorch_MPS_%7C_Apple_MLX-orange.svg)](#supported-operators)
 [![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg)](pyproject.toml)
 
@@ -32,6 +32,32 @@ Upstream [`mamba-ssm`](https://github.com/state-spaces/mamba) and [`causal-conv1
 - **Packed Variable-Length Sequences (`seq_idx` & `cu_seqlens`)**: Handles packed multi-sequence batches natively in-kernel with NaN-safe boundary reset isolation and `cu_seqlens` per-sequence final state extraction (`return_varlen_states=True`).
 - **Paged & Batched Autoregressive Decode**: Single-dispatch `selective_state_update` and `causal_conv1d_update` support paged cache indexing (`state_batch_indices`, `conv_state_indices`, `cache_seqlens`), Mamba-1 3D and Mamba-2 4D state layouts, and non-contiguous strided views.
 - **Dynamic Shape Compilation Cache**: Batch size and sequence length `(BS, T, K)` are bound dynamically at dispatch time, eliminating Metal shader recompilation across varying prompt lengths.
+
+---
+
+## Apple Silicon Benchmarks
+
+Measured on **Apple M4 Max** (`bfloat16` activations with `float32` internal SSM state accumulation, PyTorch `2.15` MPS & MLX `0.32`, synchronized median wall-clock latency across 5 timing blocks) using canonical **1.3B-scale** Mamba-2 and Mamba-1 layer dimensions (`d_model = 2048`, `d_inner = 4096`):
+
+| Workload (`bfloat16`) | Shape | Baseline | PyTorch MPS (`mamba_ssd`) | Apple MLX (`mamba_ssd`) | Speedup vs Baseline |
+| --- | --- | --- | --- | --- | --- |
+| **Mamba-2 Chunked SSD** *(Forward)* | `B=2, T=2048, H=64, P=64, G=1, N=128` | `18.37 ms` (`mlx-lm` graph, `step=256`)\* | **`4.11 ms`** (`chunk_size=64`) | **`4.45 ms`** (`chunk_size=64`) | **4.5×** (MPS) / **4.1×** (MLX) |
+| **Mamba-2 Chunked SSD** *(Fwd + Bwd)* | `B=2, T=2048, H=64, P=64, G=1, N=128` | `86.27 ms` (`mlx-lm` graph, `step=256`)\* | **`17.27 ms`** (`chunk_size=64`) | **`17.43 ms`** (`chunk_size=64`) | **5.0×** (MPS) / **5.0×** (MLX) |
+| **Mamba-1 Selective Scan** *(Forward)* | `B=2, D=2048, L=2048, N=16` *(var `B, C` + `z`)* | `166.75 ms` (pure MLX parallel scan)\*\* | **`13.56 ms`** (`selective_scan_fn`) | **`13.34 ms`** (`mlx_selective_scan`) | **12.3×** (MPS) / **12.5×** (MLX) |
+| **Mamba-1 Selective Scan** *(Fwd + Bwd)* | `B=2, D=2048, L=2048, N=16` *(var `B, C` + `z`)* | `1582.98 ms` (pure MLX parallel scan) | **`61.94 ms`** (`selective_scan_fn`) | **`60.18 ms`** (`mlx_selective_scan`) | **25.6×** (MPS) / **26.3×** (MLX) |
+| **Causal Conv1d + SiLU** *(Forward)* | `B=2, D=4096, L=2048, W=4` | `0.72 ms` (`in_proj` view) / `0.44 ms` (contig.) (`F.conv1d`) | **`0.27 ms`** (view) / **`0.29 ms`** (contig.) | **`0.40 ms`** (contiguous) | **2.7×** (view) / **1.5×** (contig.) |
+| **Causal Conv1d + SiLU** *(Fwd + Bwd)* | `B=2, D=4096, L=2048, W=4` | `4.69 ms` (`in_proj` view) / `3.72 ms` (contig.) (`F.conv1d`) | **`2.83 ms`** (view) / **`2.46 ms`** (contig.) | **`2.50 ms`** (contiguous) | **1.7×** (view) / **1.5×** (contig.) |
+| **SSM Decode (`T=1`, `B=1`)** | `H=64, P=64, G=1, N=128` *(48-layer pipelined)* | `169.5 µs/layer` (unfused PyTorch MPS) | **`18.6 µs/layer`** (`selective_state_update`) | **`18.5 µs/layer`** (`mlx_selective_state_update`) | **9.1×** (MPS) / **9.2×** (MLX) |
+| **SSM Decode (`T=1`, `B=16`)** | `H=64, P=64, G=1, N=128` *(48-layer pipelined)* | `1451.5 µs/layer` (unfused PyTorch MPS) | **`95.4 µs/layer`** (`selective_state_update`) | **`90.5 µs/layer`** (`mlx_selective_state_update`) | **15.2×** (MPS) / **16.0×** (MLX) |
+
+\*At `step=64`, the `mlx-lm` graph baseline measures `15.66 ms` (Forward) and `97.07 ms` (Forward + Backward); at `chunk_size=256`, `mamba_chunk_scan_combined` / `mlx_chunk_scan_combined` measure `4.72 ms` / `4.87 ms` (Forward) and `21.18 ms` / `21.21 ms` (Forward + Backward).  
+\*\*Vectorized Hillis-Steele parallel associative scan without custom Metal kernels (`602.11 ms` Forward on PyTorch MPS — **44.4×** slower than `selective_scan_fn` due to `[B, D, N, L]` HBM materialization).
+
+To run the multi-session paired `float32` bootstrap benchmark harness locally:
+
+```bash
+.venv/bin/python -m mamba_ssd.benchmark --model 1.3b --batch 2 --length 2048 --mode forward_backward --output results/mamba2_1.3b_fp32.json
+```
 
 ---
 
@@ -215,35 +241,36 @@ out = model(input_ids)
 - **`dt`**: `[B, T, H]` (`float32`, `float16`, or `bfloat16`)
 - **`A`**: `[H]` (`float32`, `float16`, or `bfloat16`)
 - **`B`**, **`C`**: `[B, T, G, N]` where `H` is divisible by `G`
+- **`chunk_size`**: positive multiple of `8` (default `256`; e.g., `64`, `128`, `256`) matching `simdgroup_float8x8` matrix tiles
 - **`D`** *(optional)*: `[H]` or `[H, P]`
 - **`z`** *(optional)*: `[B, T, H, P]` SiLU gating tensor
 - **`dt_bias`** *(optional)*: `[H]` added to `dt` prior to `softplus` and `dt_limit` clamping
 - **`initial_states`** *(optional)*: `[B, H, P, N]`
 - **`seq_idx`** *(optional)*: `[B, T]` non-decreasing `int32` packed sequence IDs
-- **`cu_seqlens`** *(optional)*: `[num_seqs + 1]` cumulative sequence lengths (`B == 1`) with `return_varlen_states=True`
+- **`cu_seqlens`** *(optional)*: `[num_seqs + 1]` cumulative sequence lengths (`B == 1`, inference-only) with `return_varlen_states=True`
 
 ### Mamba-1 Parallel Selective Scan (`selective_scan_fn` / `mlx_selective_scan`)
 
-- **`u`**, **`delta`**: `[B, D, L]` (`float32`, `float16`, or `bfloat16`)
-- **`A`**: `[D, N]`
-- **`B`**, **`C`**: constant `[D, N]`, variable `[B, N, L]`, or grouped `[B, G, N, L]`
+- **`u`**, **`delta`**: `[B, D, L]` (`float32`, `float16`, or `bfloat16`, real-valued; complex SSM inputs are not supported)
+- **`A`**: `[D, N]` with state dimension `1 <= N <= 512` (raises `NotImplementedError` for `N > 512`)
+- **`B`**, **`C`**: constant `[D, N]`, variable `[B, N, L]`, or grouped `[B, G, N, L]` (where `D` is divisible by `G`)
 - **`D`** *(optional)*: `[D]`; **`z`** *(optional)*: `[B, D, L]`; **`delta_bias`** *(optional)*: `[D]`
-- **`initial_state`** *(optional)*: `[B, D, N]`; **`seq_idx`** *(optional)*: `[B, L]` `int32`
+- **`initial_state`** *(optional)*: `[B, D, N]`; **`seq_idx`** *(optional)*: `[B, L]` non-decreasing `int32`
 - **`dt_limit`**: inclusive `(min, max)` clamp interval applied after optional `softplus`
 
 ### Autoregressive State Update (`selective_state_update` / `mlx_selective_state_update`)
 
 - Supports **Mamba-2 4D states** `[B_cache, H, P, N]` (with `1D` `[H]` or `3D` `[H, P, N]` `A`, `2D` `[B, H]` or `3D` `[B, H, P]` `dt`, `1D`/`2D` `D` and `dt_bias`) and **Mamba-1 3D states** `[B_cache, D, N]`.
-- Supports `state_batch_indices` for paged or continuous-batching slot updates.
+- Supports `state_batch_indices` (`int32` or `int64`) for paged or continuous-batching slot updates.
 - PyTorch `selective_state_update` mutates `state` **in-place** and returns `out`; MLX `mlx_selective_state_update` is **functional** and returns `(out, next_state)` in accordance with MLX array immutability.
 
 ### Fused Causal Conv1d (`causal_conv1d_fn` / `mlx_causal_conv1d` & `*_update`)
 
-- **`x`**: `[B, D, L]` (prefill/training, including channel-split non-contiguous views) or `[B, D]` / `[B, D, T_step]` (decode update)
-- **`weight`**: `[D, W]` (supports arbitrary kernel widths `W >= 1`, with specialized register-unrolled fast paths for `W in {2, 3, 4}`)
+- **`x`**: `[B, D, L]` (prefill/training, including zero-copy channel-last `[B, L, D].transpose(1, 2)` strided views on MPS) or `[B, D]` / `[B, D, T_step]` (decode update)
+- **`weight`**: `[D, W]` or `[D, 1, W]` with kernel width `1 <= W <= 64` for `causal_conv1d_fn` and `mlx_causal_conv1d` (`W` is compile-time specialized and unrolled in Metal registers across `128`-thread groups; raises `NotImplementedError` for `W > 64`)
 - **`bias`** *(optional)*: `[D]`
-- **`activation`**: `None`, `"silu"`, or `"swish"`
-- **`seq_idx`**, **`initial_states`**, **`return_final_states`**: supported for chunked/packed training and prefill
+- **`activation`**: `None` / `False`, `"silu"`, `"swish"`, or `True`
+- **`seq_idx`**, **`initial_states`**, **`return_final_states`** *(plus `final_states_out` on PyTorch MPS)*: supported for chunked/packed training and prefill
 - **`cache_seqlens`**, **`conv_state_indices`**: supported for circular and paged decode caches
 
 ---
