@@ -270,8 +270,10 @@ def forward_grids(bs, nc, h, p, g, n, q):
 
 def forward(config, arrays, *, return_intermediates=False):
     cfg = dict(config)
-    if cfg["Q"] % 8:
+    if cfg["Q"] < 8 or cfg["Q"] % 8:
         raise ValueError("matrix chunk size must be divisible by 8")
+    if cfg["Q"] > 8192:
+        raise NotImplementedError("Metal matrix chunk_size supports up to 8192")
     bs, t, h, p, g, n, q, k = (cfg[v] for v in ("BS", "T", "H", "P", "G", "N", "Q", "K"))
     nc = k - 1
     device = arrays[0].device

@@ -806,3 +806,40 @@ def test_mlx_ssm_step_differentiable_vjp_and_mx_compile_packed(dtype):
     mx.eval(yc, ye)
     torch.testing.assert_close(_mlx_to_double(yc), _mlx_to_double(ye), rtol=0, atol=0)
 
+
+def test_matrix_chunk_size_bounds_and_type_validation_mps_and_mlx():
+    import mlx.core as mx
+
+    base = inputs(16, 2, torch.bfloat16)
+    mps_in = {k: v.to("mps") for k, v in base.items()}
+    mlx_in = {k: torch_to_mlx(v) for k, v in base.items()}
+
+    for bad_cs in (0, -8, 7, 256.0, True):
+        with pytest.raises(ValueError, match="chunk_size"):
+            mamba_chunk_scan_combined(
+                mps_in["x"], mps_in["dt"], mps_in["A"], mps_in["B"], mps_in["C"], chunk_size=bad_cs
+            )
+        with pytest.raises(ValueError, match="chunk_size"):
+            mlx_chunk_scan_combined(
+                mlx_in["x"], mlx_in["dt"], mlx_in["A"], mlx_in["B"], mlx_in["C"], chunk_size=bad_cs
+            )
+
+    with pytest.raises(NotImplementedError, match="8192"):
+        mamba_chunk_scan_combined(
+            mps_in["x"], mps_in["dt"], mps_in["A"], mps_in["B"], mps_in["C"], chunk_size=8200
+        )
+    with pytest.raises(NotImplementedError, match="8192"):
+        mlx_chunk_scan_combined(
+            mlx_in["x"], mlx_in["dt"], mlx_in["A"], mlx_in["B"], mlx_in["C"], chunk_size=8200
+        )
+
+    y_mps = mamba_chunk_scan_combined(
+        mps_in["x"], mps_in["dt"], mps_in["A"], mps_in["B"], mps_in["C"], chunk_size=8192
+    )
+    y_mlx = mlx_chunk_scan_combined(
+        mlx_in["x"], mlx_in["dt"], mlx_in["A"], mlx_in["B"], mlx_in["C"], chunk_size=8192
+    )
+    mx.eval(y_mlx)
+    torch.testing.assert_close(y_mps.cpu().double(), _mlx_to_double(y_mlx), rtol=1e-2, atol=1e-2)
+
+

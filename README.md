@@ -25,7 +25,7 @@ Upstream [`mamba-ssm`](https://github.com/state-spaces/mamba) and [`causal-conv1
 
 ## Key Features
 
-- **Hardware SIMD-Group Matrix SSD (`simdgroup_float8x8`)**: Implements the 5-stage chunked Mamba-2 SSD forward pipeline and direct 10-stage chunked backward pass using `32×32` 4-SIMDgroup (`128`-thread) tiled Metal kernels with coalesced threadgroup memory and causal diagonal masking.
+- **Hardware SIMD-Group Matrix SSD (`simdgroup_float8x8`)**: Implements the 5-stage chunked Mamba-2 SSD forward pipeline and direct 9–11-stage chunked backward pass using `32×32` 4-SIMDgroup (`128`-thread) tiled Metal kernels with coalesced threadgroup memory and causal diagonal masking.
 - **Parallel Associative Mamba-1 Scan**: Executes log-decay affine prefix and reverse-suffix scans `(L_R, b_R) ∘ (L_L, b_L) = (L_R + L_L, exp(L_R) · b_L + b_R)` across `128`-thread 4-SIMDgroup warps via `simd_shuffle_up` and `simd_shuffle_down`.
 - **Direct Metal Backward Pass**: Computes exact first-order gradients for all inputs, parameters (`A`, `B`, `C`, `D`, `dt`, `dt_bias`, `z`, `weight`, `bias`), and initial/final recurrent states directly in Metal without tensor flipping, sequence padding, or forward state replay.
 - **Mixed Precision & Subnormal Fidelity**: Supports `float32`, `float16`, and `bfloat16` tensors with `float32` internal state accumulation, Neumaier compensated reductions, round-to-nearest-even `bfloat16` stores, and IEEE-754 `float32` subnormal preservation.
@@ -53,9 +53,10 @@ Measured on **Apple M4 Max** (`bfloat16` activations with `float32` internal SSM
 \*At `step=64`, the `mlx-lm` graph baseline measures `15.66 ms` (Forward) and `97.07 ms` (Forward + Backward); at `chunk_size=256`, `mamba_chunk_scan_combined` / `mlx_chunk_scan_combined` measure `4.72 ms` / `4.87 ms` (Forward) and `21.18 ms` / `21.21 ms` (Forward + Backward).  
 \*\*Vectorized Hillis-Steele parallel associative scan without custom Metal kernels (`602.11 ms` Forward on PyTorch MPS — **44.4×** slower than `selective_scan_fn` due to `[B, D, N, L]` HBM materialization).
 
-To run the multi-session paired `float32` bootstrap benchmark harness locally:
+To reproduce the `bfloat16` multi-operator benchmark suite or the multi-session paired `float32` bootstrap harness locally:
 
 ```bash
+.venv/bin/python -m mamba_ssd.benchmark --suite operators-bf16 --blocks 5 --output results/operators_bf16.json
 .venv/bin/python -m mamba_ssd.benchmark --model 1.3b --batch 2 --length 2048 --mode forward_backward --output results/mamba2_1.3b_fp32.json
 ```
 
@@ -241,7 +242,7 @@ out = model(input_ids)
 - **`dt`**: `[B, T, H]` (`float32`, `float16`, or `bfloat16`)
 - **`A`**: `[H]` (`float32`, `float16`, or `bfloat16`)
 - **`B`**, **`C`**: `[B, T, G, N]` where `H` is divisible by `G`
-- **`chunk_size`**: positive multiple of `8` (default `256`; e.g., `64`, `128`, `256`) matching `simdgroup_float8x8` matrix tiles
+- **`chunk_size`**: multiple of `8` in `8 <= chunk_size <= 8192` (default `256`; e.g., `64`, `128`, `256`; raises `NotImplementedError` for `chunk_size > 8192` due to the `32 KiB` Metal threadgroup memory limit)
 - **`D`** *(optional)*: `[H]` or `[H, P]`
 - **`z`** *(optional)*: `[B, T, H, P]` SiLU gating tensor
 - **`dt_bias`** *(optional)*: `[H]` added to `dt` prior to `softplus` and `dt_limit` clamping
@@ -267,7 +268,7 @@ out = model(input_ids)
 ### Fused Causal Conv1d (`causal_conv1d_fn` / `mlx_causal_conv1d` & `*_update`)
 
 - **`x`**: `[B, D, L]` (prefill/training, including zero-copy channel-last `[B, L, D].transpose(1, 2)` strided views on MPS) or `[B, D]` / `[B, D, T_step]` (decode update)
-- **`weight`**: `[D, W]` or `[D, 1, W]` with kernel width `1 <= W <= 64` for `causal_conv1d_fn` and `mlx_causal_conv1d` (`W` is compile-time specialized and unrolled in Metal registers across `128`-thread groups; raises `NotImplementedError` for `W > 64`)
+- **`weight`**: `[D, W]` or `[D, 1, W]` with kernel width `1 <= W <= 64` for `causal_conv1d_fn` and `mlx_causal_conv1d` (`W` is compile-time specialized and unrolled in Metal registers across `128`-thread groups; raises `NotImplementedError` for `W > 64`), and `W >= 1` for `causal_conv1d_update` and `mlx_causal_conv1d_update`
 - **`bias`** *(optional)*: `[D]`
 - **`activation`**: `None` / `False`, `"silu"`, `"swish"`, or `True`
 - **`seq_idx`**, **`initial_states`**, **`return_final_states`** *(plus `final_states_out` on PyTorch MPS)*: supported for chunked/packed training and prefill
@@ -280,7 +281,7 @@ out = model(input_ids)
 All GPU shaders reside in [`mamba_ssd/kernels/`](mamba_ssd/kernels/) and are shared across the PyTorch MPS (`torch.mps.compile_shader`) and Apple MLX (`mx.fast.metal_kernel`) runtimes:
 
 1. **Chunked SSD Forward**: `matrix_preprocess.metal` (compensated prefix log-decays) → `matrix_cb.metal` (`32×32` causal Gram matrix $C B^\top$) → `matrix_states.metal` (`32×32` intra-chunk states) → `matrix_carry.metal` (inter-chunk state passing) → `matrix_output.metal` (`32×32` causal scan + state projection + fused skip/SiLU gate) + `matrix_varlen_states.metal`.
-2. **Chunked SSD Backward**: `matrix_bwd_gate.metal` → `matrix_bwd_dstates.metal` → `matrix_bwd_state_passing.metal` → `matrix_bwd_dx.metal` → `matrix_bwd_xy.metal` → `matrix_bwd_dcb.metal` / `matrix_bwd_bc_group.metal` / `matrix_bwd_bc_carry.metal` / `matrix_bwd_bc.metal` → `matrix_bwd_time_row_prefix.metal` / `matrix_bwd_time_parallel.metal` → `matrix_bwd_reduce.metal`.
+2. **Chunked SSD Backward**: `matrix_bwd_gate.metal` → `matrix_bwd_dstates.metal` → `matrix_bwd_state_passing.metal` → `matrix_bwd_dx.metal` → `matrix_bwd_xy.metal` → `matrix_bwd_dcb.metal` / `matrix_bwd_bc_group.metal` / `matrix_bwd_bc_carry.metal` / `matrix_bwd_bc.metal` → `matrix_bwd_time_row_prefix.metal` / `matrix_bwd_time_parallel.metal` / `matrix_bwd_time.metal` → `matrix_bwd_time_parts.metal` → `matrix_bwd_reduce.metal` (plus recurrent checkpointed shaders `recurrent.metal`, `backward.metal`, `backward_channels.metal`, `backward_states.metal`, `backward_reduce.metal`).
 3. **Mamba-1 Associative Scan**: `selective_scan_fwd.metal`, `selective_scan_bwd.metal`, `selective_scan_reduce.metal`.
 4. **Fused Causal Depthwise Conv1d**: `causal_conv1d_fwd.metal`, `causal_conv1d_bwd.metal`, `causal_conv1d_update.metal`.
 5. **Single-Step Decode**: `selective_state_update.metal`, `step.metal`.

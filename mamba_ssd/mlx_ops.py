@@ -419,8 +419,10 @@ def mlx_ssd_forward(
 ):
     import mlx.core as mx
 
-    if not isinstance(chunk_size, int) or chunk_size < 8 or chunk_size % 8:
+    if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size < 8 or chunk_size % 8:
         raise ValueError("MLX matrix chunk_size must be positive and divisible by 8")
+    if chunk_size > 8192:
+        raise NotImplementedError("MLX Metal matrix chunk_size supports up to 8192")
     bs, t, h, p, _g, n = _validate_mlx(
         x, dt, A, B, C, D, z, dt_bias, initial_states, seq_idx, dt_limit
     )
@@ -552,8 +554,10 @@ def mlx_chunk_scan_combined(
             final_state = final_state.astype(state_dtype)
         return (y, final_state) if return_final_states else y
 
-    if not isinstance(chunk_size, int) or chunk_size < 8 or chunk_size % 8:
+    if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size < 8 or chunk_size % 8:
         raise ValueError("MLX matrix chunk_size must be positive and divisible by 8")
+    if chunk_size > 8192:
+        raise NotImplementedError("MLX Metal matrix chunk_size supports up to 8192")
     if cu_seqlens is None:
         raise ValueError("cu_seqlens must be provided if return_varlen_states is True")
     if x.ndim != 4 or x.shape[0] != 1:

@@ -38,7 +38,7 @@ def static_config_key(config):
 def configuration(shape, bc_shape, chunk_size, dt_softplus, d_mode, has_z, has_bias, has_seq):
     bs, length, heads, channels = shape
     _, _, groups, state = bc_shape
-    if chunk_size < 1:
+    if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size < 1:
         raise ValueError("checkpoint_stride must be positive")
     return {
         "BS": bs,
@@ -442,6 +442,10 @@ def mamba_chunk_scan_combined(
     state_dtype=None,
     reduction="deterministic_row_prefix_native",
 ):
+    if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size < 8 or chunk_size % 8:
+        raise ValueError("matrix chunk_size must be positive and divisible by 8")
+    if chunk_size > 8192:
+        raise NotImplementedError("Metal matrix chunk_size supports up to 8192")
     if state_dtype is not None and state_dtype not in TYPE_CODES:
         raise NotImplementedError("Metal state_dtype requires FP32, FP16 or BF16")
     for name, val in {
